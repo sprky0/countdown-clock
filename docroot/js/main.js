@@ -143,8 +143,8 @@ class CountdownTimer {
 			bg.obj.classList.toggle('hidden', useWebGL);
 		});
 
+		if (this.shaderBg) this.shaderBg.setMode(effectiveMode);
 		if (useWebGL) {
-			this.shaderBg.setMode(effectiveMode);
 			this.syncShaderBackground();
 		} else {
 			this.syncCssBackgrounds();

@@ -370,6 +370,69 @@ void main() {
 
 const CHAOS_RAMP_SEC = 75;
 
+const CHIP_VERT_SRC = `
+attribute vec2 aPos;
+uniform vec3 uAngularVelocity;
+uniform float uAge;
+uniform vec2 uCenter;
+uniform vec2 uScale;
+varying vec2 vUV;
+varying vec3 vNormal;
+
+// Rodrigues' formula keeps the spin axis fixed in world space.
+vec3 spin(vec3 p) {
+	float speed = length(uAngularVelocity);
+	vec3 axis = uAngularVelocity / speed;
+	float angle = speed * uAge;
+	float c = cos(angle);
+	return p * c + cross(axis, p) * sin(angle) + axis * dot(axis, p) * (1.0 - c);
+}
+
+void main() {
+	// Map the square grid onto a disk, then bend it into a saddle.
+	vec2 d = aPos * sqrt(1.0 - 0.5 * aPos.yx * aPos.yx);
+	vec2 p = d * vec2(1.0, 0.74);
+	vec3 point = spin(vec3(p, 0.52 * (p.x*p.x - p.y*p.y)));
+	vNormal = spin(vec3(-1.04*p.x, 1.04*p.y, 1.0));
+	vUV = d * 0.5 + 0.5;
+	gl_Position = vec4(uCenter + point.xy * uScale, -0.5 * point.z, 1.0);
+}
+`;
+
+const CHIP_FRAG_SRC = `
+precision mediump float;
+uniform sampler2D uTexture;
+varying vec2 vUV;
+varying vec3 vNormal;
+
+void main() {
+	vec3 n = normalize(vNormal);
+	if (!gl_FrontFacing) n = -n;
+	float diffuse = max(0.0, dot(n, normalize(vec3(-0.5, 0.7, 0.6))));
+	float rim = pow(1.0 - abs(n.z), 3.0);
+	vec3 color = texture2D(uTexture, vUV).rgb;
+	gl_FragColor = vec4(color * (0.55 + 0.65 * diffuse) + 0.24 * rim, 1.0);
+}
+`;
+
+function createChipMesh(gl) {
+	const vertices = [];
+	const steps = 32;
+	for (let i = 0; i < steps; i++) {
+		for (let j = 0; j < steps; j++) {
+			const x = 2 * i / steps - 1;
+			const y = 2 * j / steps - 1;
+			const right = x + 2 / steps;
+			const top = y + 2 / steps;
+			vertices.push(x, y, right, y, x, top, x, top, right, y, right, top);
+		}
+	}
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+	return { buffer, count: vertices.length / 2 };
+}
+
 class ShaderBackground {
 	constructor(canvas, onContextLost = null) {
 		this.canvas = canvas;
@@ -411,7 +474,7 @@ class ShaderBackground {
 		const gl = this.canvas.getContext('webgl', {
 			alpha: false,
 			antialias: false,
-			depth: false,
+			depth: true,
 			stencil: false,
 			preserveDrawingBuffer: false
 		});
@@ -423,7 +486,9 @@ class ShaderBackground {
 		this.gl = gl;
 
 		try {
+			this.chipMesh = createChipMesh(gl);
 			this.programs = {
+				chip:     this.createProgram(CHIP_VERT_SRC, CHIP_FRAG_SRC),
 				gradient: this.createProgram(VERTEX_SHADER_SRC, GRADIENT_FRAG_SRC),
 				blit:     this.createProgram(VERTEX_SHADER_SRC, BLIT_FRAG_SRC),
 				decay:    this.createProgram(VERTEX_SHADER_SRC, DECAY_FRAG_SRC),
@@ -585,6 +650,7 @@ class ShaderBackground {
 	}
 
 	setMode(mode) {
+		if (mode === 'parity' || mode === 'css') this.clearChip();
 		this.mode = mode;
 		this.cutDirty = true;
 		this.resetFeedback();
@@ -799,6 +865,73 @@ class ShaderBackground {
 		this.prevFeedbackIdx = 1 - this.prevFeedbackIdx;
 	}
 
+	clearChip() {
+		if (this.chip) {
+			this.gl.deleteTexture(this.chip.texture);
+			this.chip = null;
+		}
+		this.nextChipAt = null;
+	}
+
+	spawnChip(time) {
+		const gl = this.gl;
+		const size = Math.max(1, Math.floor(Math.min(this.width, this.height) * 0.32));
+		const offset = length => Math.floor(Math.random() * (length - size + 1));
+		const texture = gl.createTexture();
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+		gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, offset(this.width), offset(this.height), size, size, 0);
+
+		// Clip-space endpoints keep the entire mesh offscreen even after a resize.
+		const startX = Math.random() < 0.5 ? -1.4 : 1.4;
+		const startY = Math.random() * 1.3 - 0.65;
+		const endY = Math.random() * 1.3 - 0.65;
+		const duration = 6 + Math.random() * 4;
+		const spin = () => (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.6);
+		this.chip = {
+			texture, time, duration, startX, startY,
+			vx: -2 * startX / duration, vy: (endY - startY) / duration,
+			angularVelocity: [spin(), spin(), spin()]
+		};
+	}
+
+	renderChip(time) {
+		if (!this.chip) {
+			if (this.nextChipAt == null) this.nextChipAt = time + 2;
+			if (time < this.nextChipAt) return;
+			this.spawnChip(time);
+		}
+		const chip = this.chip;
+		const age = time - chip.time;
+		if (age >= chip.duration) {
+			this.clearChip();
+			this.nextChipAt = time + 8 + Math.random() * 12;
+			return;
+		}
+
+		const gl = this.gl;
+		const prog = this.programs.chip;
+		const diameter = 0.28 * Math.min(this.width, this.height);
+		gl.useProgram(prog.program);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, chip.texture);
+		gl.uniform1i(this.getUniform(prog, 'uTexture'), 0);
+		gl.uniform2f(this.getUniform(prog, 'uCenter'), chip.startX + age * chip.vx, chip.startY + age * chip.vy);
+		gl.uniform2f(this.getUniform(prog, 'uScale'), diameter / this.width, diameter / this.height);
+		gl.uniform3fv(this.getUniform(prog, 'uAngularVelocity'), chip.angularVelocity);
+		gl.uniform1f(this.getUniform(prog, 'uAge'), age);
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.chipMesh.buffer);
+		gl.enableVertexAttribArray(prog.aPos);
+		gl.vertexAttribPointer(prog.aPos, 2, gl.FLOAT, false, 0, 0);
+		gl.enable(gl.DEPTH_TEST);
+		gl.clear(gl.DEPTH_BUFFER_BIT);
+		gl.drawArrays(gl.TRIANGLES, 0, this.chipMesh.count);
+		gl.disable(gl.DEPTH_TEST);
+	}
+
 	render(timestampMs, freakMode = 0) {
 		if (!this.available || this.mode === 'css') {
 			return;
@@ -839,5 +972,6 @@ class ShaderBackground {
 		} else {
 			this.renderEffectPass(this.mode, activeBase.texture, null, timeSec, freakMode, this.chaosLevel);
 		}
+		this.renderChip(timeSec);
 	}
 }

@@ -1,6 +1,6 @@
 # Countdown Clock
 
-Version **2.0.0**
+Version **2.1.0**
 
 Fullscreen New Year's countdown clock built with vanilla HTML, CSS, and WebGL1 shaders — no bundler or external UI libraries.
 
