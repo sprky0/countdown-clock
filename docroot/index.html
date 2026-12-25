@@ -1,12 +1,17 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
-	<link rel="stylesheet" href="css/main.css" />
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Countdown Clock</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css?family=VT323" rel="stylesheet">
+	<link rel="stylesheet" href="css/main.css">
 </head>
 <body>
 
 	<div id="countdown">
-
 		<div id="main" class="clock">
 			<div id="days"></div>
 			<div id="hours"></div>
@@ -14,18 +19,17 @@
 			<div id="seconds"></div>
 			<div id="milliseconds"></div>
 		</div>
-
 	</div>
 
 	<div id="message" class="hidden">HAPPY NEW YEAR!</div>
 
 	<div class="fullscreen floaty bg1"></div>
-	<div class="fullscreen freakoutframe freakout-mode1 hidden"></div>
+	<div class="fullscreen freakoutframe hidden"></div>
 
 	<div id="tools">
-		<button onclick="run('happynewyear')">happy new year</button>
-		<button onclick="run('year')">new year countdown</button>
-		<button onclick="run('year', 10000)">10 second countdown</button>
+		<button type="button" data-mode="happynewyear">happy new year</button>
+		<button type="button" data-mode="year">new year countdown</button>
+		<button type="button" data-mode="year" data-quick-ms="10000">10 second countdown</button>
 	</div>
 
 	<script src="js/main.js"></script>
