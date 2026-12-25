@@ -1,0 +1,4 @@
+# Extra copies of the version for tools/bump_version.py: <path> TAB <regex, one group>
+docroot/index.html	<meta name="version" content="(\d+\.\d+\.\d+)">
+docroot/index.html	<span class="panel-version">v(\d+\.\d+\.\d+)</span>
+README.md	Version \*\*(\d+\.\d+\.\d+)\*\*

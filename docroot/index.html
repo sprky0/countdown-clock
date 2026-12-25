@@ -3,6 +3,7 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="version" content="2.0.0">
 	<title>Countdown Clock</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,25 +14,93 @@
 
 	<div id="countdown">
 		<div id="main" class="clock">
-			<div id="days"></div>
-			<div id="hours"></div>
-			<div id="minutes"></div>
-			<div id="seconds"></div>
+			<div id="days"></div><span class="clock-char clock-sep">:</span>
+			<div id="hours"></div><span class="clock-char clock-sep">:</span>
+			<div id="minutes"></div><span class="clock-char clock-sep">:</span>
+			<div id="seconds"></div><span class="clock-char clock-sep">:</span>
 			<div id="milliseconds"></div>
 		</div>
 	</div>
 
-	<div id="message" class="hidden">HAPPY NEW YEAR!</div>
-
-	<div class="fullscreen floaty bg1"></div>
-	<div class="fullscreen freakoutframe hidden"></div>
-
-	<div id="tools">
-		<button type="button" data-mode="happynewyear">happy new year</button>
-		<button type="button" data-mode="year">new year countdown</button>
-		<button type="button" data-mode="year" data-quick-ms="10000">10 second countdown</button>
+	<div id="countdown-stroke" class="text-stroke-layer" aria-hidden="true">
+		<div id="main-stroke" class="clock">
+			<div id="days-stroke"></div><span class="clock-char clock-sep">:</span>
+			<div id="hours-stroke"></div><span class="clock-char clock-sep">:</span>
+			<div id="minutes-stroke"></div><span class="clock-char clock-sep">:</span>
+			<div id="seconds-stroke"></div><span class="clock-char clock-sep">:</span>
+			<div id="milliseconds-stroke"></div>
+		</div>
 	</div>
 
+	<div id="message" class="hidden">HAPPY NEW YEAR!</div>
+	<div id="message-stroke" class="text-stroke-layer hidden" aria-hidden="true">HAPPY NEW YEAR!</div>
+
+	<div class="fullscreen floaty bg1"></div>
+	<canvas id="shader-bg" class="fullscreen hidden" aria-hidden="true"></canvas>
+	<div class="fullscreen freakoutframe hidden"></div>
+
+	<aside id="tools" class="control-panel is-open" aria-label="Countdown controls">
+		<div class="panel-inner">
+			<div class="panel-header">
+				<div class="panel-brand">
+					<span class="panel-title">Countdown Clock</span>
+					<span class="panel-version">v2.0.0</span>
+				</div>
+				<div class="panel-meta">
+					<span class="panel-hints">
+						<kbd>T</kbd> / <kbd>Esc</kbd> Panel
+						<span class="hint-sep">&middot;</span>
+						<kbd>S</kbd> Shader
+						<span class="hint-sep">&middot;</span>
+						<kbd>R</kbd> Reset
+					</span>
+					<button type="button" id="tools-close" class="icon-btn" aria-label="Hide controls">&times;</button>
+				</div>
+			</div>
+
+			<div class="panel-controls">
+				<div class="control-group">
+					<span class="control-label">Mode</span>
+					<div class="btn-row">
+						<button type="button" class="ctrl-btn ctrl-btn-primary" data-mode="year">New Year</button>
+						<button type="button" class="ctrl-btn" data-mode="year" data-quick-ms="10000">10s Test</button>
+						<button type="button" class="ctrl-btn" data-mode="happynewyear">Celebration</button>
+					</div>
+				</div>
+
+				<div class="control-group">
+					<label class="control-label" for="shader-mode">Shader</label>
+					<select id="shader-mode" class="ctrl-select">
+						<option value="css">CSS Gradients</option>
+						<option value="parity">GL Parity</option>
+						<option value="decay">Decay</option>
+						<option value="glitch" selected>Glitch</option>
+						<option value="spiral">Spiral</option>
+						<option value="crazy">Crazy</option>
+					</select>
+				</div>
+
+				<div class="control-group">
+					<span class="control-label">Effects</span>
+					<div class="btn-row">
+						<label class="switch-control">
+							<input type="checkbox" id="persist-toggle" checked>
+							<span class="switch-track" aria-hidden="true"></span>
+							<span class="switch-text">Persist</span>
+						</label>
+						<label class="switch-control">
+							<input type="checkbox" id="reverb-toggle" checked>
+							<span class="switch-track" aria-hidden="true"></span>
+							<span class="switch-text">Reverb</span>
+						</label>
+						<button type="button" id="reset-decay" class="ctrl-btn ctrl-btn-subtle">Reset Decay</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</aside>
+
+	<script src="js/shaders.js"></script>
 	<script src="js/main.js"></script>
 
 </body>
