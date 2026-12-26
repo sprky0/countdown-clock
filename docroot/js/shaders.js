@@ -371,29 +371,19 @@ void main() {
 const CHAOS_RAMP_SEC = 75;
 
 const CHIP_VERT_SRC = `
-attribute vec2 aPos;
-uniform vec3 uAngularVelocity;
-uniform float uAge;
+// Disk coordinates, surface height and ridge slope.
+attribute vec4 aPos;
+uniform mat3 uRotation;
 uniform vec2 uCenter;
 uniform vec2 uScale;
 varying vec2 vUV;
 varying vec3 vNormal;
 
-// Rodrigues' formula keeps the spin axis fixed in world space.
-vec3 spin(vec3 p) {
-	float speed = length(uAngularVelocity);
-	vec3 axis = uAngularVelocity / speed;
-	float angle = speed * uAge;
-	float c = cos(angle);
-	return p * c + cross(axis, p) * sin(angle) + axis * dot(axis, p) * (1.0 - c);
-}
-
 void main() {
-	// Map the square grid onto a disk, then bend it into a saddle.
-	vec2 d = aPos * sqrt(1.0 - 0.5 * aPos.yx * aPos.yx);
+	vec2 d = aPos.xy;
 	vec2 p = d * vec2(1.0, 0.74);
-	vec3 point = spin(vec3(p, 0.52 * (p.x*p.x - p.y*p.y)));
-	vNormal = spin(vec3(-1.04*p.x, 1.04*p.y, 1.0));
+	vec3 point = uRotation * vec3(p, aPos.z);
+	vNormal = uRotation * vec3(-1.04*p.x, 1.04*p.y - aPos.w, 1.0);
 	vUV = d * 0.5 + 0.5;
 	gl_Position = vec4(uCenter + point.xy * uScale, -0.5 * point.z, 1.0);
 }
@@ -415,22 +405,90 @@ void main() {
 }
 `;
 
-function createChipMesh(gl) {
+// Keep disk coordinates on every triangle so cut edges sample the original image.
+function chipMesh(ridges = 0) {
 	const vertices = [];
-	const steps = 32;
-	for (let i = 0; i < steps; i++) {
-		for (let j = 0; j < steps; j++) {
-			const x = 2 * i / steps - 1;
-			const y = 2 * j / steps - 1;
-			const right = x + 2 / steps;
-			const top = y + 2 / steps;
-			vertices.push(x, y, right, y, x, top, x, top, right, y, right, top);
+	const columns = 32;
+	const rows = Math.max(32, ridges * 10);
+	// Vary height across the short axis so the crests run lengthwise.
+	// Store height and its derivative with the UVs so cuts interpolate both.
+	function point(i, j) {
+		const u = 2 * i / columns - 1, v = 2 * j / rows - 1;
+		const x = u * Math.sqrt(1 - v*v/2), y = v * Math.sqrt(1 - u*u/2);
+		const short = y * 0.74;
+		const phase = Math.PI * ridges * (y + 1);
+		const amplitude = ridges ? 0.026 : 0;
+		const height = 0.52 * (x*x - short*short) - amplitude * Math.cos(phase);
+		const slope = amplitude * Math.PI * ridges / 0.74 * Math.sin(phase);
+		return [x, y, height, slope];
+	}
+	for (let i = 0; i < columns; i++) {
+		for (let j = 0; j < rows; j++) {
+			const a = point(i,j), b = point(i+1,j), c = point(i,j+1);
+			vertices.push(a,b,c, c,b,point(i+1,j+1));
 		}
 	}
+	return vertices;
+}
+
+function chipPoint([x, y, height]) {
+	return [x, y * 0.74, height];
+}
+
+function chipRotation([x,y,z], age) {
+	const speed = Math.hypot(x,y,z);
+	x /= speed;
+	y /= speed;
+	z /= speed;
+	const c = Math.cos(speed * age), s = Math.sin(speed * age), t = 1 - c;
+	return [
+		c+t*x*x, t*x*y+s*z, t*x*z-s*y,
+		t*x*y-s*z, c+t*y*y, t*y*z+s*x,
+		t*x*z+s*y, t*y*z-s*x, c+t*z*z
+	];
+}
+
+function rotatePoint(m, [x,y,z]) {
+	return [0,1,2].map(i => m[i]*x + m[i+3]*y + m[i+6]*z);
+}
+
+// Clip each triangle against both sides of one line through the piece.
+function sliceChip(vertices) {
+	const angle = Math.random() * Math.PI;
+	const nx = Math.cos(angle), ny = Math.sin(angle);
+	const projection = ([x,y]) => nx*x + ny*y;
+	const distances = vertices.map(projection);
+	const low = Math.min(...distances), high = Math.max(...distances);
+	const cut = low + (high - low) * (0.32 + Math.random() * 0.36);
+	const halves = [[], []];
+	for (let i = 0; i < vertices.length; i += 3) {
+		const polygons = [[], []];
+		for (let j = i; j < i+3; j++) {
+			const k = j === i+2 ? i : j+1;
+			const a = vertices[j], b = vertices[k];
+			const side = Number(distances[j] > cut);
+			polygons[side].push(a);
+			if (side !== Number(distances[k] > cut)) {
+				const f = (cut - distances[j]) / (distances[k] - distances[j]);
+				const edge = a.map((v, axis) => v + (b[axis]-v)*f);
+				for (const polygon of polygons) polygon.push(edge);
+			}
+		}
+		polygons.forEach((polygon, side) => {
+			for (let j = 2; j < polygon.length; j++) {
+				halves[side].push(polygon[0], polygon[j-1], polygon[j]);
+			}
+		});
+	}
+	return halves;
+}
+
+function chipPiece(gl, vertices) {
 	const buffer = gl.createBuffer();
 	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
-	return { buffer, count: vertices.length / 2 };
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices.flat()), gl.STATIC_DRAW);
+	const center = [0,1,2].map(i => vertices.reduce((sum, v) => sum + v[i], 0) / vertices.length);
+	return { buffer, vertices, pivot: chipPoint(center), offset: [0,0] };
 }
 
 class ShaderBackground {
@@ -464,6 +522,8 @@ class ShaderBackground {
 		this.gradientLayers = [];
 		this.bgPosSize = [0, 0, 250, 250];
 
+		this.chips = [];
+		this.pendingChips = 0;
 		this.initContext();
 	}
 
@@ -486,8 +546,12 @@ class ShaderBackground {
 		this.gl = gl;
 
 		try {
-			this.chipMesh = createChipMesh(gl);
 			this.programs = {
+				tint: this.createProgram(VERTEX_SHADER_SRC, `
+					precision mediump float;
+					uniform vec4 uTint;
+					void main() { gl_FragColor = uTint; }
+				`),
 				chip:     this.createProgram(CHIP_VERT_SRC, CHIP_FRAG_SRC),
 				gradient: this.createProgram(VERTEX_SHADER_SRC, GRADIENT_FRAG_SRC),
 				blit:     this.createProgram(VERTEX_SHADER_SRC, BLIT_FRAG_SRC),
@@ -650,7 +714,7 @@ class ShaderBackground {
 	}
 
 	setMode(mode) {
-		if (mode === 'parity' || mode === 'css') this.clearChip();
+		if (mode === 'parity' || mode === 'css') this.clearChips();
 		this.mode = mode;
 		this.cutDirty = true;
 		this.resetFeedback();
@@ -865,15 +929,25 @@ class ShaderBackground {
 		this.prevFeedbackIdx = 1 - this.prevFeedbackIdx;
 	}
 
-	clearChip() {
-		if (this.chip) {
-			this.gl.deleteTexture(this.chip.texture);
-			this.chip = null;
+	requestChip() {
+		if (this.available && this.mode !== 'css' && this.mode !== 'parity') {
+			this.pendingChips++;
 		}
+	}
+
+	deleteChip(chip) {
+		for (const part of chip.parts) this.gl.deleteBuffer(part.buffer);
+		this.gl.deleteTexture(chip.texture);
+	}
+
+	clearChips() {
+		for (const chip of this.chips) this.deleteChip(chip);
+		this.chips = [];
+		this.pendingChips = 0;
 		this.nextChipAt = null;
 	}
 
-	spawnChip(time) {
+	spawnChip(time, manual = false) {
 		const gl = this.gl;
 		const size = Math.max(1, Math.floor(Math.min(this.width, this.height) * 0.32));
 		const offset = length => Math.floor(Math.random() * (length - size + 1));
@@ -885,54 +959,127 @@ class ShaderBackground {
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, offset(this.width), offset(this.height), size, size, 0);
 
-		// Clip-space endpoints keep the entire mesh offscreen even after a resize.
-		const startX = Math.random() < 0.5 ? -1.4 : 1.4;
+		// Manual chips start in view and travel to the usual offscreen exit.
+		const side = Math.random() < 0.5 ? -1 : 1;
+		const startX = side * (manual ? 0.65 : 1.4);
+		const distance = -side * 1.4 - startX;
 		const startY = Math.random() * 1.3 - 0.65;
 		const endY = Math.random() * 1.3 - 0.65;
-		const duration = 6 + Math.random() * 4;
+		const duration = (6 + Math.random() * 4) * Math.abs(distance) / 2.8;
 		const spin = () => (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.6);
-		this.chip = {
-			texture, time, duration, startX, startY,
-			vx: -2 * startX / duration, vy: (endY - startY) / duration,
+		const ridges = Math.random() < 0.4 ? 5 + Math.floor(Math.random() * 6) : 0;
+		this.chips.push({
+			manual, texture, time, duration, startX, startY,
+			parts: [chipPiece(gl, chipMesh(ridges))],
+			vx: distance / duration, vy: (endY - startY) / duration,
 			angularVelocity: [spin(), spin(), spin()]
-		};
+		});
 	}
 
-	renderChip(time) {
-		if (!this.chip) {
-			if (this.nextChipAt == null) this.nextChipAt = time + 2;
-			if (time < this.nextChipAt) return;
-			this.spawnChip(time);
+	flashChip(message) {
+		if (!this.chips.length) return;
+		const range = document.createRange();
+		range.selectNodeContents(message);
+		// Several digits can land in the same animation frame.
+		const rects = range.getClientRects();
+		for (const chip of this.chips) {
+			chip.flash ??= [];
+			chip.flash.push(...rects);
 		}
-		const chip = this.chip;
+	}
+
+	updateSlices(chip, time, rotation, scale) {
+		const burst = chip.burst;
+		while (burst.done < burst.count && time >= burst.start + 0.5 * burst.done / burst.count) {
+			// Favor larger pieces to avoid a cascade of tiny slivers.
+			const parts = chip.parts;
+			const parent = parts.reduce((a,b) => a.vertices.length > b.vertices.length ? a : b);
+			const children = sliceChip(parent.vertices).map(vertices => chipPiece(this.gl, vertices));
+			this.gl.deleteBuffer(parent.buffer);
+			parts.splice(parts.indexOf(parent), 1, ...children);
+			burst.done++;
+		}
+		const progress = Math.min(1, (time - burst.start) / 0.5);
+		for (const part of chip.parts) {
+			const p = rotatePoint(rotation, part.pivot);
+			part.offset = scale.map((s,i) => s * p[i] * progress * 0.32);
+			if (progress < 1) continue;
+			const angle = Math.atan2(p[1], p[0]) + Math.random() - 0.5;
+			const speed = 1.3 + Math.random() * 2;
+			part.velocity = [Math.cos(angle), Math.sin(angle)].map((v,i) => v * speed * scale[i]);
+			part.spin = part.pivot.map(() => Math.random() * 8 - 4);
+		}
+		if (progress === 1) {
+			chip.release = time;
+			chip.burst = null;
+		}
+	}
+
+	renderChip(chip, time) {
 		const age = time - chip.time;
-		if (age >= chip.duration) {
-			this.clearChip();
-			this.nextChipAt = time + 8 + Math.random() * 12;
-			return;
+		const flight = chip.release == null ? 0 : time - chip.release;
+		if (flight >= 9 || (!chip.burst && chip.release == null && age >= chip.duration)) {
+			return false;
 		}
 
 		const gl = this.gl;
 		const prog = this.programs.chip;
 		const diameter = 0.28 * Math.min(this.width, this.height);
+		const scale = [diameter / this.width, diameter / this.height];
+		const rotation = chipRotation(chip.angularVelocity, age - flight);
+		const origin = [chip.startX + (age-flight)*chip.vx, chip.startY + (age-flight)*chip.vy];
+		const flash = chip.flash;
+		chip.flash = null;
+		const bounds = flash && this.canvas.getBoundingClientRect();
+		if (chip.burst) this.updateSlices(chip, time, rotation, scale);
+
 		gl.useProgram(prog.program);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, chip.texture);
 		gl.uniform1i(this.getUniform(prog, 'uTexture'), 0);
-		gl.uniform2f(this.getUniform(prog, 'uCenter'), chip.startX + age * chip.vx, chip.startY + age * chip.vy);
-		gl.uniform2f(this.getUniform(prog, 'uScale'), diameter / this.width, diameter / this.height);
-		gl.uniform3fv(this.getUniform(prog, 'uAngularVelocity'), chip.angularVelocity);
-		gl.uniform1f(this.getUniform(prog, 'uAge'), age);
-		gl.bindBuffer(gl.ARRAY_BUFFER, this.chipMesh.buffer);
+		gl.uniform2fv(this.getUniform(prog, 'uScale'), scale);
 		gl.enableVertexAttribArray(prog.aPos);
-		gl.vertexAttribPointer(prog.aPos, 2, gl.FLOAT, false, 0, 0);
 		gl.enable(gl.DEPTH_TEST);
 		gl.clear(gl.DEPTH_BUFFER_BIT);
-		gl.drawArrays(gl.TRIANGLES, 0, this.chipMesh.count);
+		chip.parts = chip.parts.filter(part => {
+			let matrix = rotation;
+			const center = origin.map((v,i) => v + part.offset[i]);
+			if (part.spin) {
+				// Rotate around the fragment's own center without jumping at release.
+				const spin = chipRotation(part.spin, flight);
+				matrix = [0,3,6].flatMap(i => rotatePoint(spin, rotation.slice(i,i+3)));
+				const before = rotatePoint(rotation, part.pivot);
+				const after = rotatePoint(matrix, part.pivot);
+				for (let i = 0; i < 2; i++) {
+					center[i] += part.velocity[i]*flight + (before[i]-after[i])*scale[i];
+				}
+			}
+			if (flash && !chip.burst && (!part.spin || flight >= 2)) {
+				const hit = part.vertices.some(vertex => {
+					const p = rotatePoint(matrix, chipPoint(vertex));
+					const x = bounds.left + (1 + center[0] + scale[0]*p[0])*bounds.width/2;
+					const y = bounds.top + (1 - center[1] - scale[1]*p[1])*bounds.height/2;
+					return flash.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+				});
+				if (hit) this.lastSmashMs = time * 1000;
+				if (hit && part.spin) {
+					gl.deleteBuffer(part.buffer);
+					return false;
+				}
+				if (hit) chip.burst = { start: time, count: 2 + Math.floor(Math.random()*5), done: 0 };
+			}
+			gl.uniform2fv(this.getUniform(prog, 'uCenter'), center);
+			gl.uniformMatrix3fv(this.getUniform(prog, 'uRotation'), false, matrix);
+			gl.bindBuffer(gl.ARRAY_BUFFER, part.buffer);
+			gl.vertexAttribPointer(prog.aPos, 4, gl.FLOAT, false, 0, 0);
+			gl.drawArrays(gl.TRIANGLES, 0, part.vertices.length);
+			return true;
+		});
 		gl.disable(gl.DEPTH_TEST);
+		return chip.parts.length > 0;
 	}
 
-	render(timestampMs, freakMode = 0) {
+	render(timestampMs, freakMode = 0, overlay = null) {
 		if (!this.available || this.mode === 'css') {
 			return;
 		}
@@ -972,6 +1119,33 @@ class ShaderBackground {
 		} else {
 			this.renderEffectPass(this.mode, activeBase.texture, null, timeSec, freakMode, this.chaosLevel);
 		}
-		this.renderChip(timeSec);
+		// Mint from the background before the celebration tint is applied.
+		this.nextChipAt ??= timeSec + 2;
+		if (timeSec >= this.nextChipAt) {
+			this.spawnChip(timeSec);
+			this.nextChipAt = Infinity;
+		}
+		while (this.pendingChips > 0) {
+			this.spawnChip(timeSec, true);
+			this.pendingChips--;
+		}
+		// Composite the CSS transition below the chip.
+		if (overlay && freakMode) {
+			const gl = this.gl;
+			const prog = this.programs.tint;
+			const rgba = getComputedStyle(overlay).backgroundColor.match(/[\d.]+/g).map(Number);
+			gl.useProgram(prog.program);
+			gl.uniform4f(this.getUniform(prog, 'uTint'), rgba[0]/255, rgba[1]/255, rgba[2]/255, rgba[3] ?? 1);
+			gl.enable(gl.BLEND);
+			gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+			this.drawQuad(prog);
+			gl.disable(gl.BLEND);
+		}
+		this.chips = this.chips.filter(chip => {
+			if (this.renderChip(chip, timeSec)) return true;
+			this.deleteChip(chip);
+			if (!chip.manual) this.nextChipAt = timeSec + 8 + Math.random() * 12;
+			return false;
+		});
 	}
 }

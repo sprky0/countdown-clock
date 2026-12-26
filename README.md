@@ -34,7 +34,9 @@ Open `http://127.0.0.1:8765/` in a browser.
 | :--- | :--- |
 | `T` or `Esc` | Toggle the top control panel and mouse cursor |
 | `S` | Cycle background shader mode |
-| `R` | Reset progressive decay and persisted blocks |
+| `R` | Preview the rat animation |
+| `Shift+R` | Reset progressive decay and persisted blocks |
+| `C` | Spawn a chip in view (WebGL effects modes) |
 | **New Year** | Hide controls, enter fullscreen, and count down to Jan 1 |
 | **10s Test** | Hide controls and run a 10-second test countdown |
 | **Celebration** | Preview the post-midnight celebration sequence |

@@ -39,6 +39,13 @@
 	<canvas id="shader-bg" class="fullscreen hidden" aria-hidden="true"></canvas>
 	<div class="fullscreen freakoutframe hidden"></div>
 
+	<canvas id="rat-reaction" width="524" height="524" hidden aria-hidden="true">
+		<img src="assets/rat-scientist/RatScientist1.svg" alt="">
+		<img src="assets/rat-scientist/RatScientist2.svg" alt="">
+		<img src="assets/rat-scientist/RatScientist3.svg" alt="">
+	</canvas>
+	<div id="rat-speech" lang="ja" aria-hidden="true">最高！</div>
+
 	<aside id="tools" class="control-panel is-open" aria-label="Countdown controls">
 		<div class="panel-inner">
 			<div class="panel-header">
@@ -52,7 +59,11 @@
 						<span class="hint-sep">&middot;</span>
 						<kbd>S</kbd> Shader
 						<span class="hint-sep">&middot;</span>
-						<kbd>R</kbd> Reset
+						<kbd>R</kbd> Test rat
+						<span class="hint-sep">&middot;</span>
+						<kbd>Shift+R</kbd> Reset
+						<span class="hint-sep">&middot;</span>
+						<kbd>C</kbd> Spawn chip
 					</span>
 					<button type="button" id="tools-close" class="icon-btn" aria-label="Hide controls">&times;</button>
 				</div>

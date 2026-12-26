@@ -65,6 +65,7 @@ class CountdownTimer {
 			toolsClose: this.getElement('#tools-close'),
 			message: this.getElement('#message'),
 			messageStroke: this.getElement('#message-stroke'),
+			rat: this.getElement('#rat-reaction'),
 			freakout: this.getElement('.freakoutframe'),
 			shaderCanvas: this.getElement('#shader-bg'),
 			shaderSelect: this.getElement('#shader-mode'),
@@ -126,6 +127,7 @@ class CountdownTimer {
 			this.elements.shaderSelect.value = effectiveMode;
 		}
 		const disableFxControls = !useWebGL || effectiveMode === 'parity';
+		this.elements.freakout.style.opacity = disableFxControls ? '' : '0';
 		if (this.elements.persistToggle) {
 			this.elements.persistToggle.disabled = disableFxControls;
 		}
@@ -231,6 +233,7 @@ class CountdownTimer {
 	toggleMessageVisible() {
 		const isHidden = this.elements.message.classList.contains('hidden');
 		this.setMessageVisible(isHidden);
+		if (isHidden) this.shaderBg?.flashChip(this.elements.message);
 	}
 
 	setToolsVisible(visible) {
@@ -333,10 +336,7 @@ class CountdownTimer {
 		const charEffectMs = this.sweepBounce ? Math.max(SWEEP_HOLD_MS, BOUNCE_DURATION_MS) : SWEEP_HOLD_MS;
 		const totalDuration = Math.max(0, this.strokeChars.length - 1) * SWEEP_STEP_MS + charEffectMs;
 
-		if (elapsed >= totalDuration) {
-			this.clearCharSweep();
-			return;
-		}
+		const landed = [];
 
 		this.strokeChars.forEach((span, idx) => {
 			const charStart = idx * SWEEP_STEP_MS;
@@ -355,12 +355,17 @@ class CountdownTimer {
 					}
 				} else if (span.style.transform) {
 					span.style.transform = '';
+					landed.push(span);
 					if (fillSpan) {
 						fillSpan.style.transform = '';
 					}
 				}
 			}
 		});
+
+		// Measure after resetting both layers, including the final digit of the sweep.
+		for (const digit of landed) this.shaderBg?.flashChip(digit);
+		if (elapsed >= totalDuration) this.clearCharSweep();
 	}
 
 	initialize(mode = 'year', quickMS = null, userInitiated = false) {
@@ -588,6 +593,7 @@ class CountdownTimer {
 		this.setMessageVisible(true);
 
 		if (!this.prefersReducedMotion()) {
+			this.shaderBg?.flashChip(this.elements.message);
 			this.blinkerId = setInterval(() => {
 				this.toggleMessageVisible();
 			}, BLINK_INTERVAL_MS);
@@ -620,6 +626,38 @@ class CountdownTimer {
 		this.rafId = requestAnimationFrame(this.tick);
 	}
 
+	startRatReaction(timestamp, speaking = Math.random() < 0.4) {
+		this.ratStart = timestamp;
+		this.elements.rat.classList.toggle('speaking', speaking);
+	}
+
+	updateRatReaction(timestamp) {
+		const rat = this.elements.rat;
+		if (this.shaderBg?.lastSmashMs != null) {
+			if (!this.prefersReducedMotion()) this.startRatReaction(this.shaderBg.lastSmashMs);
+			this.shaderBg.lastSmashMs = null;
+		}
+		const start = this.ratStart;
+		if (start == null) return;
+		const elapsed = Math.max(0, timestamp - start);
+		if (elapsed >= 2000) {
+			rat.hidden = true;
+			this.ratStart = null;
+			return;
+		}
+
+		// Three equal beats through the wink, then hold the thumbs-up.
+		const frame = elapsed < 500 ? Math.floor(elapsed * 3 / 500) : 1;
+		if (!rat.hidden && this.ratFrame === frame) return;
+		const image = rat.children[frame];
+		if (!image.complete || !image.naturalWidth) return;
+		const ctx = rat.getContext('2d');
+		ctx.clearRect(0, 0, rat.width, rat.height);
+		ctx.drawImage(image, 0, 0, rat.width, rat.height);
+		this.ratFrame = frame;
+		rat.hidden = false;
+	}
+
 	tick = (timestamp) => {
 		const { remainMS, times } = this.updateTime();
 
@@ -643,8 +681,9 @@ class CountdownTimer {
 		}
 
 		if (this.shaderBg && this.state.shaderMode !== 'css' && !this.prefersReducedMotion()) {
-			this.shaderBg.render(timestamp, this.state.didEnded ? this.freakymode : 0);
+			this.shaderBg.render(timestamp, this.state.didEnded ? this.freakymode : 0, this.elements.freakout);
 		}
+		this.updateRatReaction(timestamp);
 
 		this.rafId = requestAnimationFrame(this.tick);
 	};
@@ -731,8 +770,11 @@ document.addEventListener('keydown', (event) => {
 		countdown.toggleTools();
 	} else if (event.key === 's' || event.key === 'S') {
 		countdown.cycleShaderMode();
-	} else if (event.key === 'r' || event.key === 'R') {
-		countdown.resetDecay();
+	} else if (!event.repeat && event.key.toLowerCase() === 'r') {
+		if (event.shiftKey) countdown.resetDecay();
+		else countdown.startRatReaction(performance.now(), true);
+	} else if (!event.repeat && event.key.toLowerCase() === 'c') {
+		countdown.shaderBg?.requestChip();
 	}
 });
 
