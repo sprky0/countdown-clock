@@ -27,6 +27,60 @@ body.cursor-hidden {
 	z-index: 2;
 }
 
+#rat-reaction,
+#rat-speech {
+	--rat-size: clamp(88px, 17vmin, 160px);
+	position: fixed;
+	right: max(1rem, env(safe-area-inset-right));
+	bottom: max(1rem, env(safe-area-inset-bottom));
+	z-index: 50;
+	pointer-events: none;
+}
+
+#rat-reaction {
+	width: var(--rat-size);
+	height: auto;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	overflow: hidden;
+	background: #29292d;
+	filter: invert(1);
+	border: 3px solid #cfccc6;
+	box-shadow: 0 3px 12px #0006;
+}
+
+#rat-speech {
+	display: none;
+	margin-bottom: calc(var(--rat-size) + 18px);
+	margin-right: calc(var(--rat-size) * 0.3 + 42px);
+	padding: 0.35em 0.42em 0.35em 0.72em;
+	background: #dededa;
+	color: #29292d;
+	border: 3px solid currentColor;
+	border-radius: 50%;
+	font: 900 clamp(20px, 3.6vmin, 34px)/1.35 "Hiragino Sans", "Yu Gothic", sans-serif;
+	white-space: nowrap;
+	transform: rotate(-7deg);
+	box-shadow: 0 4px 0 #0004;
+}
+
+#rat-reaction.speaking:not([hidden]) + #rat-speech {
+	display: block;
+}
+
+#rat-speech::after {
+	content: "";
+	position: absolute;
+	right: 22%;
+	bottom: -0.45em;
+	width: 0.62em;
+	height: 0.62em;
+	background: inherit;
+	border-right: 3px solid;
+	border-bottom: 3px solid;
+	transform: skew(25deg) rotate(35deg);
+}
+
 .freakoutframe {
 	z-index: 20;
 	transition: background-color 0.25s ease;

@@ -3,7 +3,7 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="version" content="2.0.0">
+	<meta name="version" content="2.1.0">
 	<title>Countdown Clock</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,12 +39,19 @@
 	<canvas id="shader-bg" class="fullscreen hidden" aria-hidden="true"></canvas>
 	<div class="fullscreen freakoutframe hidden"></div>
 
+	<canvas id="rat-reaction" width="524" height="524" hidden aria-hidden="true">
+		<img src="assets/rat-scientist/RatScientist1.svg" alt="">
+		<img src="assets/rat-scientist/RatScientist2.svg" alt="">
+		<img src="assets/rat-scientist/RatScientist3.svg" alt="">
+	</canvas>
+	<div id="rat-speech" lang="ja" aria-hidden="true">最高！</div>
+
 	<aside id="tools" class="control-panel is-open" aria-label="Countdown controls">
 		<div class="panel-inner">
 			<div class="panel-header">
 				<div class="panel-brand">
 					<span class="panel-title">Countdown Clock</span>
-					<span class="panel-version">v2.0.0</span>
+					<span class="panel-version">v2.1.0</span>
 				</div>
 				<div class="panel-meta">
 					<span class="panel-hints">
@@ -52,7 +59,11 @@
 						<span class="hint-sep">&middot;</span>
 						<kbd>S</kbd> Shader
 						<span class="hint-sep">&middot;</span>
-						<kbd>R</kbd> Reset
+						<kbd>R</kbd> Test rat
+						<span class="hint-sep">&middot;</span>
+						<kbd>Shift+R</kbd> Reset
+						<span class="hint-sep">&middot;</span>
+						<kbd>C</kbd> Spawn chip
 					</span>
 					<button type="button" id="tools-close" class="icon-btn" aria-label="Hide controls">&times;</button>
 				</div>
